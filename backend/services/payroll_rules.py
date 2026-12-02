@@ -66,7 +66,8 @@ class MissingOvertimeRule(LookupError):
         self.period_start = period_start
         super().__init__(
             f"No overtime rule active for country={country_code} on {period_start.isoformat()}. "
-            "Seed via scripts/seed_overtime_rules_mu.py or supersede an existing rule."
+            f"Seed via scripts/seed_overtime_rules --country {country_code} "
+            "(add --allow-placeholder for unverified configs) or supersede an existing rule."
         )
 
 
