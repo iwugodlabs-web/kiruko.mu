@@ -233,6 +233,14 @@ export default function LoginPage() {
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     required
+                    // Mobile keyboards auto-capitalize/autocorrect the first letter
+                    // of a text field; on an email that silently turns `foo@x.com`
+                    // into `Foo@x.com` and the login lookup misses. Mirror the RN
+                    // app's email field (autoCapitalize="none") so both platforms
+                    // submit the address as typed.
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     className="w-full h-12 px-4 bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-gray-400 text-gray-800 placeholder-gray-400"
                   />
                 </div>
