@@ -54,8 +54,15 @@ logger = logging.getLogger(__name__)
 
 async def register_user(request: CompanySignupRequest, db: Session) -> User:
     """Register a new company user"""
-    # Check if user already exists by email
-    existing_user = db.query(User).filter(User.email == request.email).first()
+    # Normalize the email once, up front: trim + lowercase. Emails are
+    # case-insensitive in practice, so storing them canonically (lowercase)
+    # means the login lookup — now also case-insensitive, see get_user_by_email
+    # — always matches, and the duplicate-check below can't be bypassed by
+    # varying case (`Foo@x.com` vs `foo@x.com` are the same account).
+    normalized_email = (request.email or "").strip().lower()
+
+    # Check if user already exists by email (case-insensitive)
+    existing_user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
     if existing_user:
         # Raise EmailExist custom exception if email already exists
         raise EmailExist(request.email)
@@ -64,7 +71,7 @@ async def register_user(request: CompanySignupRequest, db: Session) -> User:
     # Only check when phone is provided (skip for signups without phone)
     if request.phone:
         existing_by_phone = db.query(User).filter(User.phone == request.phone).first()
-        if existing_by_phone and existing_by_phone.email != request.email:
+        if existing_by_phone and (existing_by_phone.email or "").lower() != normalized_email:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"A user with phone '{request.phone}' is already registered. "
@@ -74,9 +81,9 @@ async def register_user(request: CompanySignupRequest, db: Session) -> User:
     # Create user
     user = User(
         user_type=request.user_type,
-        email=request.email,
+        email=normalized_email,
         phone=request.phone,
-        user_name=request.email,  # Use email for uniqueness
+        user_name=normalized_email,  # Use email for uniqueness
         password_hash=generate_passwd_hash(request.password_hash),
         onboard_complete=False
     )
@@ -116,7 +123,7 @@ async def register_user(request: CompanySignupRequest, db: Session) -> User:
         # Create new company
         company = Company(
             company_name=company_data.company_name,
-            email=getattr(company_data, 'email', None) or request.email,
+            email=getattr(company_data, 'email', None) or normalized_email,
             brn=trimmed_brn,
             address=getattr(company_data, 'address', None),
             phone=getattr(company_data, 'phone', None) or request.phone,
@@ -450,7 +457,14 @@ def get_users_by_company_search(company_id: int, q: Optional[str], limit: int = 
 
 
 def get_user_by_email(email: str, db: Session) -> Optional[User]:
-    """Get user by email with related data"""
+    """Get user by email with related data.
+
+    Match case-INSENSITIVELY: emails aren't normalized on write (register_user
+    stores the raw input), and clients capitalize differently — mobile forces
+    `autoCapitalize="none"` while the web form historically didn't, so a user
+    typing `Foo@x.com` on web would miss a row stored as `foo@x.com` and get a
+    spurious 404/"user not found" at login. Comparing lower(email) on both sides
+    fixes login regardless of how the address was cased when stored or typed."""
     return db.query(User).options(
         joinedload(User.private_user)
         .joinedload(PrivateUser.department),
@@ -458,7 +472,7 @@ def get_user_by_email(email: str, db: Session) -> Optional[User]:
         .selectinload(PrivateUser.jobs)
         .selectinload(Job.salaries),
         joinedload(User.company)
-    ).filter(User.email == email).first()
+    ).filter(func.lower(User.email) == (email or "").strip().lower()).first()
 
 
 def get_user_by_phone(phone: str, db: Session) -> Optional[User]:
